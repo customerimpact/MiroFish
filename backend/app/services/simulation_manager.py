@@ -234,11 +234,12 @@ class SimulationManager:
         defined_entity_types: Optional[List[str]] = None,
         use_llm_for_profiles: bool = True,
         progress_callback: Optional[callable] = None,
-        parallel_profile_count: int = 3
+        parallel_profile_count: int = 3,
+        min_agents: int = 0
     ) -> SimulationState:
         """
         准备模拟环境（全程自动化）
-        
+
         步骤：
         1. 从Zep图谱读取并过滤实体
         2. 为每个实体生成OASIS Agent Profile（可选LLM增强，支持并行）
@@ -294,12 +295,69 @@ class SimulationManager:
                     total=filtered.filtered_count
                 )
             
-            if filtered.filtered_count == 0:
+            if filtered.filtered_count == 0 and min_agents == 0:
                 state.status = SimulationStatus.FAILED
                 state.error = "没有找到符合条件的实体，请检查图谱是否正确构建"
                 self._save_simulation_state(state)
                 return state
-            
+
+            # ========== 阶段1.5: 合成Agent补充 ==========
+            if min_agents > 0 and len(filtered.entities) < min_agents:
+                deficit = min_agents - len(filtered.entities)
+                logger.info(f"实体数量不足: 当前 {len(filtered.entities)}, 最低要求 {min_agents}, 需补充 {deficit} 个合成实体")
+
+                if progress_callback:
+                    progress_callback(
+                        "generating_synthetic", 0,
+                        f"图谱实体 {len(filtered.entities)} 个，需补充 {deficit} 个合成Agent...",
+                        current=0,
+                        total=deficit
+                    )
+
+                from .synthetic_agent_generator import SyntheticAgentGenerator
+                synthetic_gen = SyntheticAgentGenerator()
+
+                def synthetic_progress(current, total, msg):
+                    if progress_callback:
+                        progress_callback(
+                            "generating_synthetic",
+                            int(current / total * 100) if total > 0 else 0,
+                            msg,
+                            current=current,
+                            total=total
+                        )
+
+                synthetic_entities = synthetic_gen.generate_synthetic_entities(
+                    count=deficit,
+                    simulation_requirement=simulation_requirement,
+                    document_text=document_text,
+                    existing_entities=filtered.entities,
+                    progress_callback=synthetic_progress
+                )
+
+                filtered.entities.extend(synthetic_entities)
+                filtered.filtered_count = len(filtered.entities)
+                state.entities_count = filtered.filtered_count
+
+                # 收集合成实体的新类型
+                for entity in synthetic_entities:
+                    entity_type = entity.get_entity_type()
+                    if entity_type:
+                        filtered.entity_types.add(entity_type)
+                state.entity_types = list(filtered.entity_types)
+
+                self._save_simulation_state(state)
+
+                if progress_callback:
+                    progress_callback(
+                        "generating_synthetic", 100,
+                        f"合成Agent补充完成，共 {len(synthetic_entities)} 个",
+                        current=len(synthetic_entities),
+                        total=deficit
+                    )
+
+                logger.info(f"合成实体补充完成: 新增 {len(synthetic_entities)} 个，总计 {filtered.filtered_count} 个")
+
             # ========== 阶段2: 生成Agent Profile ==========
             total_entities = len(filtered.entities)
             

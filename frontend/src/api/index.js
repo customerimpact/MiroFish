@@ -35,17 +35,25 @@ service.interceptors.response.use(
   },
   error => {
     console.error('Response error:', error)
-    
+
     // 处理超时
     if (error.code === 'ECONNABORTED' && error.message.includes('timeout')) {
       console.error('Request timeout')
     }
-    
+
     // 处理网络错误
     if (error.message === 'Network Error') {
       console.error('Network error - please check your connection')
     }
-    
+
+    // Extract error message from backend response body if available
+    if (error.response && error.response.data) {
+      const backendError = error.response.data.error || error.response.data.message
+      if (backendError) {
+        return Promise.reject(new Error(backendError))
+      }
+    }
+
     return Promise.reject(error)
   }
 )

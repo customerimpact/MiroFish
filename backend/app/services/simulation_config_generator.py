@@ -212,7 +212,7 @@ class SimulationConfigGenerator:
     # 上下文最大字符数
     MAX_CONTEXT_LENGTH = 50000
     # 每批生成的Agent数量
-    AGENTS_PER_BATCH = 15
+    AGENTS_PER_BATCH = 20
     
     # 各步骤的上下文截断长度（字符数）
     TIME_CONFIG_CONTEXT_LENGTH = 10000   # 时间配置

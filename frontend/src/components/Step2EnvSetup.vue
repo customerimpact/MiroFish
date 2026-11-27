@@ -61,6 +61,47 @@
             结合上下文，自动调用工具从知识图谱梳理实体与关系，初始化模拟个体，并基于现实种子赋予他们独特的行为与记忆
           </p>
 
+          <!-- 最少Agent数量配置 -->
+          <div v-if="phase <= 1 && !profiles.length" class="min-agents-config">
+            <div class="min-agents-header">
+              <span class="section-title">最少 Agent 数量</span>
+              <label class="switch-control">
+                <input type="checkbox" v-model="useMinAgents">
+                <span class="switch-track"></span>
+                <span class="switch-label">启用</span>
+              </label>
+            </div>
+            <div v-if="useMinAgents" class="min-agents-content">
+              <p class="min-agents-desc">当知识图谱实体不足时，将使用 LLM 自动生成合成Agent补充至目标数量</p>
+              <div class="slider-display">
+                <div class="slider-main-value">
+                  <span class="val-num">{{ minAgentsCount }}</span>
+                  <span class="val-unit">个</span>
+                </div>
+              </div>
+              <div class="range-wrapper">
+                <input
+                  type="range"
+                  v-model.number="minAgentsCount"
+                  min="5"
+                  max="100"
+                  step="5"
+                  class="minimal-slider"
+                  :style="{ '--percent': ((minAgentsCount - 5) / 95) * 100 + '%' }"
+                />
+                <div class="range-marks">
+                  <span>5</span>
+                  <span
+                    class="mark-recommend"
+                    :class="{ active: minAgentsCount === 20 }"
+                    @click="minAgentsCount = 20"
+                  >20 (推荐)</span>
+                  <span>100</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Profiles Stats -->
           <div v-if="profiles.length > 0" class="stats-grid">
             <div class="stat-card">
@@ -668,13 +709,19 @@ let lastLoggedMessage = ''
 let lastLoggedProfileCount = 0
 let lastLoggedConfigStage = ''
 
+// 最少Agent数量配置
+const useMinAgents = ref(false)
+const minAgentsCount = ref(20)
+
 // 模拟轮数配置
 const useCustomRounds = ref(false) // 默认使用自动配置轮数
 const customMaxRounds = ref(40)   // 默认推荐40轮
 
 // Watch stage to update phase
 watch(currentStage, (newStage) => {
-  if (newStage === '生成Agent人设' || newStage === 'generating_profiles') {
+  if (newStage === '生成合成Agent' || newStage === 'generating_synthetic') {
+    phase.value = 1
+  } else if (newStage === '生成Agent人设' || newStage === 'generating_profiles') {
     phase.value = 1
   } else if (newStage === '生成模拟配置' || newStage === 'generating_config') {
     phase.value = 2
@@ -783,7 +830,8 @@ const startPrepareSimulation = async () => {
     const res = await prepareSimulation({
       simulation_id: props.simulationId,
       use_llm_for_profiles: true,
-      parallel_profile_count: 5
+      parallel_profile_count: 5,
+      min_agents: useMinAgents.value ? minAgentsCount.value : 0
     })
     
     if (res.success && res.data) {
@@ -2270,6 +2318,33 @@ onUnmounted(() => {
   color: #555;
   line-height: 1.5;
   margin: 0;
+}
+
+/* 最少Agent数量配置样式 */
+.min-agents-config {
+  margin: 16px 0;
+  padding: 16px;
+  background: #FAFAFA;
+  border: 1px solid #E8E8E8;
+  border-radius: 12px;
+}
+
+.min-agents-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.min-agents-content {
+  margin-top: 12px;
+}
+
+.min-agents-desc {
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 12px;
+  line-height: 1.5;
 }
 
 /* 模拟轮数配置样式 */

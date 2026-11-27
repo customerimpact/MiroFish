@@ -466,7 +466,8 @@ def prepare_simulation():
         entity_types_list = data.get('entity_types')
         use_llm_for_profiles = data.get('use_llm_for_profiles', True)
         parallel_profile_count = data.get('parallel_profile_count', 5)
-        
+        min_agents = data.get('min_agents', 0)
+
         # ========== 同步获取实体数量（在后台任务启动前） ==========
         # 这样前端在调用prepare后立即就能获取到预期Agent总数
         try:
@@ -479,9 +480,10 @@ def prepare_simulation():
                 enrich_with_edges=False  # 不获取边信息，加快速度
             )
             # 保存实体数量到状态（供前端立即获取）
-            state.entities_count = filtered_preview.filtered_count
+            # 如果设置了min_agents，预期总数取两者中较大的值
+            state.entities_count = max(filtered_preview.filtered_count, min_agents)
             state.entity_types = list(filtered_preview.entity_types)
-            logger.info(f"预期实体数量: {filtered_preview.filtered_count}, 类型: {filtered_preview.entity_types}")
+            logger.info(f"预期实体数量: {state.entities_count} (图谱: {filtered_preview.filtered_count}, min_agents: {min_agents})")
         except Exception as e:
             logger.warning(f"同步获取实体数量失败（将在后台任务中重试）: {e}")
             # 失败不影响后续流程，后台任务会重新获取
@@ -516,12 +518,21 @@ def prepare_simulation():
                 
                 def progress_callback(stage, progress, message, **kwargs):
                     # 计算总进度
-                    stage_weights = {
-                        "reading": (0, 20),           # 0-20%
-                        "generating_profiles": (20, 70),  # 20-70%
-                        "generating_config": (70, 90),    # 70-90%
-                        "copying_scripts": (90, 100)       # 90-100%
-                    }
+                    if min_agents > 0:
+                        stage_weights = {
+                            "reading": (0, 10),               # 0-10%
+                            "generating_synthetic": (10, 25),  # 10-25%
+                            "generating_profiles": (25, 70),   # 25-70%
+                            "generating_config": (70, 90),     # 70-90%
+                            "copying_scripts": (90, 100)       # 90-100%
+                        }
+                    else:
+                        stage_weights = {
+                            "reading": (0, 20),           # 0-20%
+                            "generating_profiles": (20, 70),  # 20-70%
+                            "generating_config": (70, 90),    # 70-90%
+                            "copying_scripts": (90, 100)       # 90-100%
+                        }
                     
                     start, end = stage_weights.get(stage, (0, 100))
                     current_progress = int(start + (end - start) * progress / 100)
@@ -529,6 +540,7 @@ def prepare_simulation():
                     # 构建详细进度信息
                     stage_names = {
                         "reading": "读取图谱实体",
+                        "generating_synthetic": "生成合成Agent",
                         "generating_profiles": "生成Agent人设",
                         "generating_config": "生成模拟配置",
                         "copying_scripts": "准备模拟脚本"
@@ -582,7 +594,8 @@ def prepare_simulation():
                     defined_entity_types=entity_types_list,
                     use_llm_for_profiles=use_llm_for_profiles,
                     progress_callback=progress_callback,
-                    parallel_profile_count=parallel_profile_count
+                    parallel_profile_count=parallel_profile_count,
+                    min_agents=min_agents
                 )
                 
                 # 任务完成
